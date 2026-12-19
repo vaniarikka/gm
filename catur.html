@@ -115,11 +115,21 @@ h1 { margin: 0; font: 700 1.45rem/1.1 var(--font-display); letter-spacing: -0.01
   padding: 12px; display: grid; gap: 12px;
 }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.board-toolbar { display:flex; gap:10px; margin: 0 0 10px; }
+.board-toolbar .btn { min-height:44px; }
+.board-toolbar #btnNew { flex:1; }
+.board-toolbar #btnSettings { flex:0 0 auto; min-width:112px; }
+.hint-switch { display:flex; align-items:center; justify-content:center; gap:7px; min-height:44px; padding:0 10px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--fg); cursor:pointer; white-space:nowrap; font-size:13px; font-weight:600; }
+.hint-switch input { position:absolute; opacity:0; width:1px; height:1px; }
+.switch-track { width:36px; height:20px; border-radius:20px; background:#65717d; position:relative; transition:background .18s ease; flex:none; }
+.switch-track::after { content:""; position:absolute; width:14px; height:14px; left:3px; top:3px; border-radius:50%; background:#fff; transition:transform .18s ease; }
+.hint-switch input:checked + .switch-track { background:#269b68; }
+.hint-switch input:checked + .switch-track::after { transform:translateX(16px); }
+.hint-switch input:focus-visible + .switch-track { outline:2px solid var(--accent); outline-offset:3px; }
+
 .settings { border: 1px solid var(--line); border-radius: 11px; background: rgba(255,255,255,0.025); padding: 10px 12px; }
-.settings summary { cursor: pointer; color: var(--fg); font-weight: 600; list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
-.settings summary::-webkit-details-marker { display:none; }
-.settings summary::after { content: "＋"; color: var(--accent); font-size: 18px; }
-.settings[open] summary::after { content: "−"; }
+.settings-heading { color: var(--fg); font-weight: 600; min-height: 28px; display:flex; align-items:center; }
+
 .settings .fields { margin-top: 12px; }
 .settings-options { display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
 .hint-count { width: 120px; }
@@ -128,8 +138,12 @@ h1 { margin: 0; font: 700 1.45rem/1.1 var(--font-display); letter-spacing: -0.01
   .deck { padding: 10px; gap: 10px; }
   .row { gap: 7px; }
   .btn { padding: 10px 11px; flex: 1 1 auto; }
-  #btnNew { flex-basis: 42%; }
-  #btnSettings { flex-basis: 100%; }
+  .board-toolbar { position:relative; }
+  .board-toolbar #btnNew { flex:1; }
+   .board-toolbar #btnSettings { flex:0 0 auto; min-width:88px; }
+  .hint-switch { padding:0 7px; gap:5px; font-size:12px; }
+  .switch-track { width:32px; }
+  .hint-switch input:checked + .switch-track::after { transform:translateX(12px); }
   .settings-options { align-items:flex-start; flex-direction:column; gap:10px; }
 }
 .field { display: grid; gap: 4px; min-width: 0; }
@@ -169,6 +183,16 @@ select {
     <div class="status" id="status" role="status" aria-live="polite"><span class="dot"></span><span id="statusText">Memuat papan…</span></div>
   </header>
 
+  <div class="board-toolbar" aria-label="Kontrol utama">
+    <button class="btn primary" id="btnNew">Game baru</button>
+    <label class="hint-switch" for="hintToggle">
+      <input type="checkbox" id="hintToggle" checked>
+      <span class="switch-track" aria-hidden="true"></span>
+      <span class="hint-switch-label">Saran ON</span>
+    </label>
+    <button class="btn" id="btnSettings" aria-expanded="false" aria-controls="settingsPanel">⚙️ Setting</button>
+  </div>
+
   <section class="stage" id="stage">
     <canvas id="c" aria-label="Papan catur 3D"></canvas>
     <canvas id="c2d" aria-label="Papan catur 2D" hidden></canvas>
@@ -204,8 +228,8 @@ select {
   </section>
 
   <section class="deck">
-    <details class="settings" id="settingsPanel">
-      <summary>⚙️ Pengaturan permainan</summary>
+    <div class="settings" id="settingsPanel" hidden>
+      <div class="settings-heading">Pengaturan permainan</div>
       <div class="fields">
         <div class="field">
           <label for="level">Tingkat kesulitan</label>
@@ -236,19 +260,11 @@ select {
       <div class="settings-options">
         <label class="toggle"><input type="checkbox" id="showMoves" checked> Tampilkan langkah legal</label>
         <label class="toggle"><input type="checkbox" id="memeSfx" checked> Efek suara</label>
-        <label class="toggle"><input type="checkbox" id="hintToggle" checked> Aktifkan saran langkah</label>
-        <div class="field hint-count">
-          <label for="hintCount">Jumlah saran</label>
-          <select id="hintCount"><option value="2">2 langkah</option><option value="3" selected>3 langkah</option></select>
-        </div>
       </div>
-    </details>
+    </div>
     <div class="row">
-      <button class="btn primary" id="btnNew">Game baru</button>
       <button class="btn" id="btnUndo">Urungkan</button>
-      <button class="btn" id="btnHint">Tampilkan saran</button>
       <button class="btn" id="btnFlip">Putar papan</button>
-      <button class="btn" id="btnSettings" aria-expanded="false" aria-controls="settingsPanel">⚙️ Setting</button>
     </div>
     <div class="moves" id="moves" aria-label="Daftar langkah"></div>
     <p class="help">Seret untuk memutar kamera, cubit atau gulir untuk zoom, ketuk bidak lalu ketuk kotak tujuan.</p>
@@ -1123,7 +1139,7 @@ onmessage = function (e) {
       $('overTitle').textContent = st.title; $('overText').textContent = st.text; $('over').hidden = false;
       return;
     }
-    if (pos.turn === human) setStatus(st.check ? 'Skak! Giliran Anda' : 'Giliran Anda', st.check ? 'warn' : 'me');
+    if (pos.turn === human) { setStatus(st.check ? 'Skak! Giliran Anda' : 'Giliran Anda', st.check ? 'warn' : 'me'); if ($('hintToggle').checked) requestHint(); }
     else requestAI();
   }
   function requestAI() {
@@ -1145,26 +1161,42 @@ onmessage = function (e) {
   }
   function requestHint() {
     if (!$('hintToggle').checked || over || busy || pos.turn !== human) return;
-    var id = ++aiToken; busy = true; setStatus('Mencari saran…', 'cpu'); refreshButtons();
-    askEngine(id, 3).then(function (r) {
+    var id = ++aiToken;
+    busy = true; refreshButtons();
+    askEngine(id, +$('level').value).then(function (best) {
       if (id !== aiToken) return;
       busy = false;
-      if (r) {
-        var count = +$('hintCount').value || 3;
-        var candidates = [r].concat(legal.filter(function (m) { return m.from !== r.from || m.to !== r.to; })
-          .sort(function (a,b) {
-            function rank(m) {
-              var center = 7 - (Math.abs((m.to & 7) - 3.5) + Math.abs((m.to >> 3) - 3.5));
-              var advance = human === 1 ? ((m.from >> 3) - (m.to >> 3)) : ((m.to >> 3) - (m.from >> 3));
-              return (m.promo ? 1000 : 0) + (m.cap ? 300 + Math.abs(m.cap) * 10 : 0) + center * 3 + advance;
-            }
-            return rank(b) - rank(a);
-          }));
-        hintMoves = candidates.slice(0, count);
-        hintMove = hintMoves[0] || null;
-        deselect(); updateHighlights();
+      if (over || pos.turn !== human || !$('hintToggle').checked) { refreshButtons(); return; }
+
+      function sameMove(a, b) {
+        return a && b && a.from === b.from && a.to === b.to && (a.promo || 0) === (b.promo || 0);
       }
-      setStatus('Prioritas: hijau utama, kuning alternatif, biru opsi lain', 'me'); refreshButtons();
+      function rankMove(m) {
+        var center = 7 - (Math.abs((m.to & 7) - 3.5) + Math.abs((m.to >> 3) - 3.5));
+        var advance = human === 1 ? ((m.to >> 3) - (m.from >> 3)) : ((m.from >> 3) - (m.to >> 3));
+        var captured = m.cap ? Math.abs(m.cap) : 0;
+        return (m.promo ? 2000 + m.promo * 10 : 0) +
+          (captured ? 500 + captured * 20 : 0) + center * 4 + advance;
+      }
+      var options = legal.slice();
+      options.sort(function (a, b) { return rankMove(b) - rankMove(a); });
+      if (best) {
+        var bestLegal = legal.find(function (m) { return sameMove(m, best); });
+        if (bestLegal) options = [bestLegal].concat(options.filter(function (m) { return !sameMove(m, bestLegal); }));
+      }
+      // Always show up to three distinct legal moves (normally three, never a lone duplicate).
+      var unique = [];
+      options.forEach(function (m) {
+        if (!unique.some(function (x) { return sameMove(x, m); })) unique.push(m);
+      });
+      hintMoves = unique.slice(0, Math.min(3, legal.length));
+      hintMove = hintMoves[0] || null;
+      deselect();
+      updateHighlights();
+      refreshButtons();
+    }).catch(function () {
+      if (id !== aiToken) return;
+      busy = false; refreshButtons();
     });
   }
   function renderMoves() {
@@ -1178,7 +1210,6 @@ onmessage = function (e) {
   }
   function refreshButtons() {
     $('btnUndo').disabled = snaps.length <= (human === 1 ? 0 : 1);
-    $('btnHint').disabled = !$('hintToggle').checked || over || busy || pos.turn !== human;
   }
   function undo() {
     if (snaps.length <= (human === 1 ? 0 : 1)) return;
@@ -1187,10 +1218,10 @@ onmessage = function (e) {
     for (var i = 0; i < n; i++) { var sn = snaps.pop(); pos = sn.pos; moves.pop(); posKeys.pop(); lastMove = sn.last; }
     over = false; $('over').hidden = true; selected = -1; targets = []; hintMove = null; hintMoves = []; clearMarkers();
     syncPieces(); legal = Chess.legalMoves(pos); renderMoves(); updateHighlights(); refreshButtons();
-    if (pos.turn === human) setStatus('Giliran Anda', 'me'); else requestAI();
+    if (pos.turn === human) { setStatus('Giliran Anda', 'me'); if ($('hintToggle').checked) requestHint(); } else requestAI();
   }
   function newGame() {
-    $('settingsPanel').open = false;
+    $('settingsPanel').hidden = true;
     $('btnSettings').setAttribute('aria-expanded', 'false');
     aiToken++; thinking(false); anims.length = 0; busy = false; over = false;
     human = +$('side').value; pos = Chess.newPos(); legal = Chess.legalMoves(pos);
@@ -1198,25 +1229,20 @@ onmessage = function (e) {
     $('promo').hidden = true; $('over').hidden = true; clearMarkers();
     syncPieces(); renderMoves(); updateHighlights(); refreshButtons();
     tweenTheta(human === 1 ? 0 : Math.PI);
-    if (pos.turn === human) setStatus('Giliran Anda', 'me'); else requestAI();
+    if (pos.turn === human) { setStatus('Giliran Anda', 'me'); if ($('hintToggle').checked) requestHint(); } else requestAI();
   }
 
   $('btnSettings').addEventListener('click', function () {
     var panel = $('settingsPanel');
-    panel.open = !panel.open;
-    $('btnSettings').setAttribute('aria-expanded', panel.open ? 'true' : 'false');
-    if (panel.open) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  });
-  $('settingsPanel').addEventListener('toggle', function () {
-    $('btnSettings').setAttribute('aria-expanded', $('settingsPanel').open ? 'true' : 'false');
+    panel.hidden = !panel.hidden;
+    $('btnSettings').setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+    if (!panel.hidden) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   $('hintToggle').addEventListener('change', function () {
-    if (!this.checked) { hintMove = null; hintMoves = []; updateHighlights(); setStatus('Saran langkah nonaktif', ''); }
-    $('btnHint').disabled = !this.checked || over || busy || pos.turn !== human;
+    if (!this.checked) { hintMove = null; hintMoves = []; updateHighlights(); } else if (pos.turn === human && !busy && !over) { requestHint(); }
   });
   $('btnNew').addEventListener('click', newGame);
   $('btnUndo').addEventListener('click', undo);
-  $('btnHint').addEventListener('click', requestHint);
   $('btnFlip').addEventListener('click', function () { tweenTheta(cam.theta + Math.PI); });
   $('side').addEventListener('change', newGame);
   $('showMoves').addEventListener('change', function () { if (selected >= 0) showMarkers(); });
