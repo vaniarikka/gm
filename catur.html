@@ -115,6 +115,23 @@ h1 { margin: 0; font: 700 1.45rem/1.1 var(--font-display); letter-spacing: -0.01
   padding: 12px; display: grid; gap: 12px;
 }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.settings { border: 1px solid var(--line); border-radius: 11px; background: rgba(255,255,255,0.025); padding: 10px 12px; }
+.settings summary { cursor: pointer; color: var(--fg); font-weight: 600; list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+.settings summary::-webkit-details-marker { display:none; }
+.settings summary::after { content: "＋"; color: var(--accent); font-size: 18px; }
+.settings[open] summary::after { content: "−"; }
+.settings .fields { margin-top: 12px; }
+.settings-options { display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); }
+.hint-count { width: 120px; }
+#btnSettings[aria-expanded="true"] { border-color: var(--accent); }
+@media (max-width: 480px) {
+  .deck { padding: 10px; gap: 10px; }
+  .row { gap: 7px; }
+  .btn { padding: 10px 11px; flex: 1 1 auto; }
+  #btnNew { flex-basis: 42%; }
+  #btnSettings { flex-basis: 100%; }
+  .settings-options { align-items:flex-start; flex-direction:column; gap:10px; }
+}
 .field { display: grid; gap: 4px; min-width: 0; }
 .field label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
 select {
@@ -187,42 +204,51 @@ select {
   </section>
 
   <section class="deck">
-    <div class="fields">
-      <div class="field">
-        <label for="level">Tingkat kesulitan</label>
-        <select id="level">
-          <option value="1">Pemula</option>
-          <option value="2" selected>Menengah</option>
-          <option value="3">Mahir</option>
-          <option value="4">Master (lebih lama)</option>
-        </select>
+    <details class="settings" id="settingsPanel">
+      <summary>⚙️ Pengaturan permainan</summary>
+      <div class="fields">
+        <div class="field">
+          <label for="level">Tingkat kesulitan</label>
+          <select id="level">
+            <option value="1">Pemula</option>
+            <option value="2" selected>Menengah</option>
+            <option value="3">Mahir</option>
+            <option value="4">Master (lebih lama)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="side">Warna Anda</label>
+          <select id="side">
+            <option value="1" selected>Putih (jalan duluan)</option>
+            <option value="-1">Hitam</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="theme">Tema warna papan & bidak</label>
+          <select id="theme">
+            <option value="silverGold" selected>Silver vs Emas · Slate</option>
+            <option value="ivorySage">Gading vs Hijau Sage</option>
+            <option value="pearlNavy">Pearl vs Navy · Biru Abu</option>
+            <option value="creamRose">Krim vs Rosewood</option>
+          </select>
+        </div>
       </div>
-      <div class="field">
-        <label for="side">Warna Anda</label>
-        <select id="side">
-          <option value="1" selected>Putih (jalan duluan)</option>
-          <option value="-1">Hitam</option>
-        </select>
+      <div class="settings-options">
+        <label class="toggle"><input type="checkbox" id="showMoves" checked> Tampilkan langkah legal</label>
+        <label class="toggle"><input type="checkbox" id="memeSfx" checked> Efek suara</label>
+        <label class="toggle"><input type="checkbox" id="hintToggle" checked> Aktifkan saran langkah</label>
+        <div class="field hint-count">
+          <label for="hintCount">Jumlah saran</label>
+          <select id="hintCount"><option value="2">2 langkah</option><option value="3" selected>3 langkah</option></select>
+        </div>
       </div>
-      <div class="field">
-        <label for="theme">Tema warna papan & bidak</label>
-        <select id="theme">
-          <option value="silverGold" selected>Silver vs Emas · Slate</option>
-          <option value="ivorySage">Gading vs Hijau Sage</option>
-          <option value="pearlNavy">Pearl vs Navy · Biru Abu</option>
-          <option value="creamRose">Krim vs Rosewood</option>
-        </select>
-      </div>
-    </div>
+    </details>
     <div class="row">
       <button class="btn primary" id="btnNew">Game baru</button>
       <button class="btn" id="btnUndo">Urungkan</button>
-      <button class="btn" id="btnHint">Saran langkah</button>
+      <button class="btn" id="btnHint">Tampilkan saran</button>
       <button class="btn" id="btnFlip">Putar papan</button>
-      <div class="toggles">
-        <label class="toggle"><input type="checkbox" id="showMoves" checked>Langkah legal</label>
-        <label class="toggle"><input type="checkbox" id="memeSfx" checked>SFX Meme</label>
-      </div>
+      <button class="btn" id="btnSettings" aria-expanded="false" aria-controls="settingsPanel">⚙️ Setting</button>
     </div>
     <div class="moves" id="moves" aria-label="Daftar langkah"></div>
     <p class="help">Seret untuk memutar kamera, cubit atau gulir untuk zoom, ketuk bidak lalu ketuk kotak tujuan.</p>
@@ -577,7 +603,7 @@ onmessage = function (e) {
 
   /* ---------- Game state ---------- */
   var pos, legal = [], snaps = [], moves = [], posKeys = [], lastMove = null;
-  var human = 1, over = false, busy = false, selected = -1, targets = [], hintMove = null, aiToken = 0;
+  var human = 1, over = false, busy = false, selected = -1, targets = [], hintMove = null, hintMoves = [], aiToken = 0;
   function sqName(s) { return FILES[s & 7] + ((s >> 3) + 1); }
 
   /* ---------- Engine worker (dengan fallback aman) ---------- */
@@ -676,9 +702,12 @@ onmessage = function (e) {
             ctx.fillStyle = 'rgba(232,211,106,0.32)';
             ctx.fillRect(x, y, sq, sq);
           }
-          if (hintMove && (hintMove.from === idx || hintMove.to === idx)) {
-            ctx.fillStyle = 'rgba(90,169,255,0.42)';
-            ctx.fillRect(x, y, sq, sq);
+          if (hintMoves.length) {
+            var hintIndex = hintMoves.findIndex(function (hm) { return hm.from === idx || hm.to === idx; });
+            if (hintIndex >= 0) {
+              ctx.fillStyle = ['rgba(68,190,126,0.48)','rgba(242,190,72,0.46)','rgba(90,169,255,0.42)'][Math.min(hintIndex,2)];
+              ctx.fillRect(x, y, sq, sq);
+            }
           }
           if (idx === selected) {
             ctx.fillStyle = 'rgba(228,170,76,0.5)';
@@ -732,7 +761,7 @@ onmessage = function (e) {
   }
 
   var tileGroup, markerGroup, pieceRoot, meshes = new Array(64).fill(null);
-  var hlSel, hlL1, hlL2, hlCk, hlH1, hlH2;
+  var hlSel, hlL1, hlL2, hlCk, hlH1, hlH2, hlHint = [];
   var dotGeo, ringGeo, dotMat, ringMat, matW, matB, GEO, knightHead;
   var anims = [], cam = { theta: 0, phi: 0.95, zoom: 1, target: (typeof THREE !== 'undefined' ? new THREE.Vector3(0, 0.3, 0) : { x: 0, y: 0.3, z: 0 }) }, viewW = 600, viewH = 400;
 
@@ -887,6 +916,11 @@ onmessage = function (e) {
     }
     hlSel = hlMesh(0xe4aa4c, 0.55, 0.014); hlL1 = hlMesh(0xe8d36a, 0.32, 0.011); hlL2 = hlMesh(0xe8d36a, 0.42, 0.012);
     hlCk = hlMesh(0xe46b5f, 0.6, 0.016); hlH1 = hlMesh(0x5aa9ff, 0.5, 0.013); hlH2 = hlMesh(0x5aa9ff, 0.62, 0.015);
+    hlHint = [
+      [hlMesh(0x44be7e, 0.48, 0.014), hlMesh(0x44be7e, 0.62, 0.015)],
+      [hlMesh(0xf2be48, 0.48, 0.014), hlMesh(0xf2be48, 0.62, 0.015)],
+      [hlMesh(0x5aa9ff, 0.48, 0.014), hlMesh(0x5aa9ff, 0.62, 0.015)]
+    ];
     markerGroup = new THREE.Group(); scene.add(markerGroup);
     dotGeo = new THREE.CircleGeometry(0.17, 24); ringGeo = new THREE.RingGeometry(0.34, 0.46, 32);
     dotMat = new THREE.MeshBasicMaterial({ color: 0xe4aa4c, transparent: true, opacity: 0.85, depthWrite: false });
@@ -995,14 +1029,25 @@ onmessage = function (e) {
     hlAt(hlSel, selected);
     hlAt(hlL1, lastMove ? lastMove.from : -1); hlAt(hlL2, lastMove ? lastMove.to : -1);
     hlAt(hlCk, Chess.inCheck(pos, pos.turn) ? pos.ks[pos.turn > 0 ? 0 : 1] : -1);
-    hlAt(hlH1, hintMove ? hintMove.from : -1); hlAt(hlH2, hintMove ? hintMove.to : -1);
+    if (hintMoves.length && !mode2D) {
+      hlAt(hlH1, -1); hlAt(hlH2, -1);
+      hlHint.forEach(function(pair, i) {
+        var hm = hintMoves[i];
+        hlAt(pair[0], hm ? hm.from : -1);
+        hlAt(pair[1], hm ? hm.to : -1);
+      });
+    } else {
+      hlAt(hlH1, hintMove ? hintMove.from : -1);
+      hlAt(hlH2, hintMove ? hintMove.to : -1);
+      hlHint.forEach(function(pair) { hlAt(pair[0], -1); hlAt(pair[1], -1); });
+    }
     draw2D();
   }
   function select(sq) { selected = sq; targets = legal.filter(function (m) { return m.from === sq; }); showMarkers(); updateHighlights(); }
   function deselect() { selected = -1; targets = []; clearMarkers(); updateHighlights(); }
   function onSquare(sq) {
     if (over || busy || pos.turn !== human) return;
-    if (hintMove) { hintMove = null; updateHighlights(); }
+    if (hintMove || hintMoves.length) { hintMove = null; hintMoves = []; updateHighlights(); }
     if (selected >= 0) {
       var cand = targets.filter(function (m) { return m.to === sq; });
       if (cand.length) { if (cand.length > 1) { askPromotion(cand); return; } doMove(cand[0]); return; }
@@ -1034,7 +1079,7 @@ onmessage = function (e) {
     return s + sqName(m.to);
   }
   function doMove(m) {
-    busy = true; clearMarkers(); selected = -1; targets = []; hintMove = null;
+    busy = true; clearMarkers(); selected = -1; targets = []; hintMove = null; hintMoves = [];
     var moverIsHuman = pos.turn === human;
     var hadCap = m.cap !== 0;
     var hadPromo = !!m.promo;
@@ -1099,13 +1144,27 @@ onmessage = function (e) {
     });
   }
   function requestHint() {
-    if (over || busy || pos.turn !== human) return;
+    if (!$('hintToggle').checked || over || busy || pos.turn !== human) return;
     var id = ++aiToken; busy = true; setStatus('Mencari saran…', 'cpu'); refreshButtons();
     askEngine(id, 3).then(function (r) {
       if (id !== aiToken) return;
       busy = false;
-      if (r) { hintMove = r; deselect(); updateHighlights(); }
-      setStatus('Saran ditandai dengan warna biru', 'me'); refreshButtons();
+      if (r) {
+        var count = +$('hintCount').value || 3;
+        var candidates = [r].concat(legal.filter(function (m) { return m.from !== r.from || m.to !== r.to; })
+          .sort(function (a,b) {
+            function rank(m) {
+              var center = 7 - (Math.abs((m.to & 7) - 3.5) + Math.abs((m.to >> 3) - 3.5));
+              var advance = human === 1 ? ((m.from >> 3) - (m.to >> 3)) : ((m.to >> 3) - (m.from >> 3));
+              return (m.promo ? 1000 : 0) + (m.cap ? 300 + Math.abs(m.cap) * 10 : 0) + center * 3 + advance;
+            }
+            return rank(b) - rank(a);
+          }));
+        hintMoves = candidates.slice(0, count);
+        hintMove = hintMoves[0] || null;
+        deselect(); updateHighlights();
+      }
+      setStatus('Prioritas: hijau utama, kuning alternatif, biru opsi lain', 'me'); refreshButtons();
     });
   }
   function renderMoves() {
@@ -1119,27 +1178,42 @@ onmessage = function (e) {
   }
   function refreshButtons() {
     $('btnUndo').disabled = snaps.length <= (human === 1 ? 0 : 1);
-    $('btnHint').disabled = over || busy || pos.turn !== human;
+    $('btnHint').disabled = !$('hintToggle').checked || over || busy || pos.turn !== human;
   }
   function undo() {
     if (snaps.length <= (human === 1 ? 0 : 1)) return;
     aiToken++; thinking(false); anims.length = 0; busy = false; promoCands = null; $('promo').hidden = true;
     var n = Math.min(pos.turn === human ? 2 : 1, snaps.length);
     for (var i = 0; i < n; i++) { var sn = snaps.pop(); pos = sn.pos; moves.pop(); posKeys.pop(); lastMove = sn.last; }
-    over = false; $('over').hidden = true; selected = -1; targets = []; hintMove = null; clearMarkers();
+    over = false; $('over').hidden = true; selected = -1; targets = []; hintMove = null; hintMoves = []; clearMarkers();
     syncPieces(); legal = Chess.legalMoves(pos); renderMoves(); updateHighlights(); refreshButtons();
     if (pos.turn === human) setStatus('Giliran Anda', 'me'); else requestAI();
   }
   function newGame() {
+    $('settingsPanel').open = false;
+    $('btnSettings').setAttribute('aria-expanded', 'false');
     aiToken++; thinking(false); anims.length = 0; busy = false; over = false;
     human = +$('side').value; pos = Chess.newPos(); legal = Chess.legalMoves(pos);
-    snaps = []; moves = []; posKeys = [Chess.key(pos)]; lastMove = null; selected = -1; targets = []; hintMove = null; promoCands = null;
+    snaps = []; moves = []; posKeys = [Chess.key(pos)]; lastMove = null; selected = -1; targets = []; hintMove = null; hintMoves = []; promoCands = null;
     $('promo').hidden = true; $('over').hidden = true; clearMarkers();
     syncPieces(); renderMoves(); updateHighlights(); refreshButtons();
     tweenTheta(human === 1 ? 0 : Math.PI);
     if (pos.turn === human) setStatus('Giliran Anda', 'me'); else requestAI();
   }
 
+  $('btnSettings').addEventListener('click', function () {
+    var panel = $('settingsPanel');
+    panel.open = !panel.open;
+    $('btnSettings').setAttribute('aria-expanded', panel.open ? 'true' : 'false');
+    if (panel.open) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('settingsPanel').addEventListener('toggle', function () {
+    $('btnSettings').setAttribute('aria-expanded', $('settingsPanel').open ? 'true' : 'false');
+  });
+  $('hintToggle').addEventListener('change', function () {
+    if (!this.checked) { hintMove = null; hintMoves = []; updateHighlights(); setStatus('Saran langkah nonaktif', ''); }
+    $('btnHint').disabled = !this.checked || over || busy || pos.turn !== human;
+  });
   $('btnNew').addEventListener('click', newGame);
   $('btnUndo').addEventListener('click', undo);
   $('btnHint').addEventListener('click', requestHint);
