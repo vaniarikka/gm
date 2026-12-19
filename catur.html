@@ -204,6 +204,15 @@ select {
           <option value="-1">Hitam</option>
         </select>
       </div>
+      <div class="field">
+        <label for="theme">Tema warna papan & bidak</label>
+        <select id="theme">
+          <option value="silverGold" selected>Silver vs Emas · Slate</option>
+          <option value="ivorySage">Gading vs Hijau Sage</option>
+          <option value="pearlNavy">Pearl vs Navy · Biru Abu</option>
+          <option value="creamRose">Krim vs Rosewood</option>
+        </select>
+      </div>
     </div>
     <div class="row">
       <button class="btn primary" id="btnNew">Game baru</button>
@@ -605,6 +614,30 @@ onmessage = function (e) {
 
   /* ---------- 2D Fallback Renderer ---------- */
   var mode2D = false, draw2D = function () {};
+  var activePalette = {
+    light: '#9aa5b1', dark: '#485563', whitePiece: '#e7ebef', blackPiece: '#b58a3a',
+    boardFrame: '#34404d', table: '#18212b', background: '#0c1116', coord: '#d2d9e0'
+  };
+  var paletteMeshes = {};
+  var paletteSet = {
+    silverGold: { light:'#aeb8c2', dark:'#596675', whitePiece:'#e7ebef', blackPiece:'#c69a3b', boardFrame:'#34404d', table:'#18212b', background:'#0c1116', coord:'#d2d9e0' },
+    ivorySage: { light:'#d8d2bd', dark:'#718574', whitePiece:'#f4edda', blackPiece:'#354b3d', boardFrame:'#4a594c', table:'#202b25', background:'#101713', coord:'#d9dfd5' },
+    pearlNavy: { light:'#c5d0d8', dark:'#536b80', whitePiece:'#f0f3f4', blackPiece:'#253b52', boardFrame:'#3b5266', table:'#172532', background:'#0d1720', coord:'#d7e0e7' },
+    creamRose: { light:'#d8c9b8', dark:'#826b68', whitePiece:'#f3e7d7', blackPiece:'#694b4c', boardFrame:'#584345', table:'#251d20', background:'#130f12', coord:'#e4d7d0' }
+  };
+  function applyPalette(name) {
+    var p = paletteSet[name] || paletteSet.silverGold;
+    activePalette = p;
+    if (paletteMeshes.light) paletteMeshes.light.color.set(p.light);
+    if (paletteMeshes.dark) paletteMeshes.dark.color.set(p.dark);
+    if (paletteMeshes.whitePiece) paletteMeshes.whitePiece.color.set(p.whitePiece);
+    if (paletteMeshes.blackPiece) paletteMeshes.blackPiece.color.set(p.blackPiece);
+    if (paletteMeshes.boardFrame) paletteMeshes.boardFrame.color.set(p.boardFrame);
+    if (paletteMeshes.table) paletteMeshes.table.color.set(p.table);
+    if (scene && scene.background && typeof THREE !== 'undefined') scene.background.set(p.background);
+    draw2D();
+    dirty = true;
+  }
   function start2DFallback(reason) {
     if (mode2D) return;
     mode2D = true;
@@ -636,7 +669,7 @@ onmessage = function (e) {
           var bc = flipped ? 7 - col : col;
           var idx = br * 8 + bc;
           var x = ox + col * sq, y = oy + row * sq;
-          ctx.fillStyle = ((br + bc) % 2 === 0) ? '#80563a' : '#dfcba6';
+          ctx.fillStyle = ((br + bc) % 2 === 0) ? activePalette.dark : activePalette.light;
           ctx.fillRect(x, y, sq, sq);
 
           if (lastMove && (lastMove.from === idx || lastMove.to === idx)) {
@@ -659,7 +692,7 @@ onmessage = function (e) {
           if (pc) {
             ctx.font = Math.floor(sq * 0.72) + 'px serif';
             ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-            ctx.fillStyle = pc > 0 ? '#fff7e6' : '#1b1d24';
+            ctx.fillStyle = pc > 0 ? activePalette.whitePiece : activePalette.blackPiece;
             ctx.fillText(GLYPH[Math.abs(pc)], x + sq / 2, y + sq / 2 + 2);
           }
         }
@@ -820,13 +853,17 @@ onmessage = function (e) {
     var fill = new THREE.PointLight(0x8fb4ff, 0.4, 40); fill.position.set(-8, 6, -6); scene.add(fill);
 
     var table = new THREE.Mesh(new THREE.CylinderGeometry(9, 9.4, 0.5, 48), new THREE.MeshStandardMaterial({ color: 0x1b2430, roughness: 0.9 }));
+    paletteMeshes.table = table.material;
     table.position.y = -0.62; table.receiveShadow = true; scene.add(table);
     var boardFrame = new THREE.Mesh(new THREE.BoxGeometry(9.3, 0.4, 9.3), new THREE.MeshStandardMaterial({ color: 0x3d281b, roughness: 0.5 }));
+    paletteMeshes.boardFrame = boardFrame.material;
     boardFrame.position.y = -0.25; boardFrame.castShadow = true; boardFrame.receiveShadow = true; scene.add(boardFrame);
     tileGroup = new THREE.Group(); scene.add(tileGroup);
     var tileGeo = new THREE.BoxGeometry(1, 0.2, 1);
     var matLight = new THREE.MeshStandardMaterial({ color: 0xdfcba6, roughness: 0.6 });
+    paletteMeshes.light = matLight;
     var matDark = new THREE.MeshStandardMaterial({ color: 0x80563a, roughness: 0.6 });
+    paletteMeshes.dark = matDark;
     for (var s = 0; s < 64; s++) {
       var t = new THREE.Mesh(tileGeo, (((s >> 3) + (s & 7)) % 2 === 0) ? matDark : matLight);
       var tp = sqPos(s); t.position.set(tp.x, -0.1, tp.z);
@@ -855,7 +892,9 @@ onmessage = function (e) {
     dotMat = new THREE.MeshBasicMaterial({ color: 0xe4aa4c, transparent: true, opacity: 0.85, depthWrite: false });
     ringMat = new THREE.MeshBasicMaterial({ color: 0xe46b5f, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
     matW = new THREE.MeshStandardMaterial({ color: 0xf1e9d6, roughness: 0.38, metalness: 0.05 });
+    paletteMeshes.whitePiece = matW;
     matB = new THREE.MeshStandardMaterial({ color: 0x2a2b31, roughness: 0.32, metalness: 0.15 });
+    paletteMeshes.blackPiece = matB;
     function lat(pts) { return new THREE.LatheGeometry(pts.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), 32); }
     var BASE = [[0, 0], [0.4, 0], [0.43, 0.04], [0.41, 0.09], [0.33, 0.15]];
     var knightShape = new THREE.Shape();
@@ -892,6 +931,11 @@ onmessage = function (e) {
   }
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
   window.addEventListener('resize', resize);
+  var themeSelect = $('theme');
+  if (themeSelect) {
+    themeSelect.addEventListener('change', function () { applyPalette(themeSelect.value); });
+    applyPalette(themeSelect.value);
+  }
 
   var ptrs = {}, nPtr = 0, downPt = null, moved = false, pinchD = 0;
   function clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
