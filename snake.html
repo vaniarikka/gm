@@ -1,0 +1,548 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Snake 3D</title>
+<meta name="claude:search" content="Game Snake klasik dalam tampilan 3D di papan kotak-kotak senja. Gerakkan ular dengan panah, WASD, geser layar, atau tombol arah untuk memakan permata biru tanpa menabrak tembok atau ekor sendiri. Ada kamera miring dan kamera ikut, skor tertinggi, efek suara, dan mode jeda.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: papan WebGL layar penuh, HUD melayang di atas, tombol arah di bawah untuk layar sentuh. Satu tampilan gelap senja (ular koral-amber, permata biru). */
+:root {
+  color-scheme: dark;
+  --bg: #140f24;
+  --panel: rgba(34, 26, 62, 0.78);
+  --line: #4a3d7a;
+  --fg: #f1ebff;
+  --muted: #a79bd0;
+  --coral: #ff7a59;
+  --amber: #ffc15e;
+  --cyan: #4de3ff;
+  --ink: #1a1230;
+  --font-display: 'Bungee', 'Impact', 'Arial Black', sans-serif;
+  --font-ui: 'Chakra Petch', 'Segoe UI', system-ui, sans-serif;
+}
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.app {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  background: var(--bg);
+}
+canvas#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+.hud { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; pointer-events: none; }
+.hud > * { pointer-events: auto; }
+.stat {
+  display: flex; flex-direction: column; gap: 2px;
+  min-width: 76px; padding: 8px 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.stat .lbl { font-size: 0.68rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.stat b { font-family: var(--font-display); font-size: 1.5rem; font-weight: 400; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stat.pop b { animation: pop 0.28s ease-out; }
+@keyframes pop { 0% { transform: scale(1); color: var(--cyan); } 45% { transform: scale(1.25); color: var(--cyan); } 100% { transform: scale(1); } }
+.tools { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.tools button {
+  font: 600 0.8rem var(--font-ui); color: var(--fg);
+  padding: 9px 12px; border-radius: 10px;
+  background: var(--panel); border: 1px solid var(--line);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  cursor: pointer;
+}
+.tools button:hover { border-color: var(--coral); }
+button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.overlay { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; padding: 16px; pointer-events: none; }
+.overlay[hidden] { display: none; }
+.card {
+  pointer-events: auto; width: min(92%, 360px); box-sizing: border-box;
+  padding: 26px 24px 22px; text-align: center;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 20px;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 20px 60px rgba(8, 4, 20, 0.55);
+}
+.card h1 {
+  margin: 0 0 8px; font-family: var(--font-display); font-weight: 400;
+  font-size: clamp(2rem, 9vw, 2.8rem); line-height: 1.05; text-wrap: balance;
+  background: linear-gradient(90deg, var(--coral), var(--amber));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.card p { margin: 0 0 18px; color: var(--muted); font-size: 0.95rem; line-height: 1.5; max-width: 34ch; margin-inline: auto; }
+.card .go {
+  font: 600 1rem var(--font-ui); letter-spacing: 0.04em;
+  padding: 13px 34px; border: 0; border-radius: 12px; cursor: pointer;
+  background: var(--coral); color: var(--ink);
+}
+.card .go:hover { background: var(--amber); }
+.card small { display: block; margin-top: 14px; color: var(--muted); font-size: 0.78rem; line-height: 1.5; }
+.pad { position: relative; z-index: 2; display: none; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 64px); gap: 8px; justify-content: center; }
+.pad button {
+  border: 1px solid var(--line); border-radius: 18px; background: var(--panel);
+  color: var(--fg); font-size: 1.5rem; cursor: pointer;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.pad button:active { background: var(--coral); color: var(--ink); }
+.pad [data-dir="up"] { grid-column: 2; grid-row: 1; }
+.pad [data-dir="left"] { grid-column: 1; grid-row: 2; }
+.pad [data-dir="down"] { grid-column: 2; grid-row: 2; }
+.pad [data-dir="right"] { grid-column: 3; grid-row: 2; }
+.pad.rel [data-dir="up"], .pad.rel [data-dir="down"] { opacity: 0.3; }
+@media (pointer: coarse) { .pad { display: grid; } }
+#fail { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 24px; text-align: center; background: var(--bg); color: var(--fg); }
+@media (prefers-reduced-motion: reduce) { .stat.pop b { animation: none; } }
+</style>
+
+<div class="app" id="app">
+  <canvas id="gl" aria-label="Papan permainan Snake 3D"></canvas>
+  <header class="hud">
+    <div class="stat" id="scoreBox"><span class="lbl">Skor</span><b id="score">0</b></div>
+    <div class="stat"><span class="lbl">Rekor</span><b id="best">0</b></div>
+    <div class="tools">
+      <button id="btnPause" type="button">Jeda</button>
+      <button id="btnCam" type="button">Kamera: Miring</button>
+      <button id="btnSnd" type="button">Suara: Nyala</button>
+    </div>
+  </header>
+  <div class="overlay" id="overlay">
+    <div class="card">
+      <h1 id="ovTitle">Snake 3D</h1>
+      <p id="ovText">Makan permata biru, jangan menabrak tembok atau ekormu sendiri.</p>
+      <button class="go" id="btnGo" type="button">Main</button>
+      <small id="ovHint">Panah atau WASD untuk belok, geser layar di HP, Spasi untuk jeda. Di kamera Ikut, kiri dan kanan berbelok sesuai arah ular.</small>
+    </div>
+  </div>
+  <div class="pad" id="pad" aria-label="Tombol arah">
+    <button type="button" data-dir="up" aria-label="Atas">&#8593;</button>
+    <button type="button" data-dir="left" aria-label="Kiri">&#8592;</button>
+    <button type="button" data-dir="down" aria-label="Bawah">&#8595;</button>
+    <button type="button" data-dir="right" aria-label="Kanan">&#8594;</button>
+  </div>
+  <div id="fail" hidden>Browser ini tidak bisa menjalankan WebGL, jadi game 3D belum bisa tampil. Coba browser lain atau aktifkan akselerasi perangkat keras.</div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  if (!window.THREE) { $('fail').hidden = false; return; }
+
+  var N = 18;
+  var canvas = $('gl');
+  var renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true }); }
+  catch (e) { $('fail').hidden = false; return; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x140f24);
+  scene.fog = new THREE.Fog(0x140f24, 55, 120);
+  var camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+
+  scene.add(new THREE.HemisphereLight(0xcfc2ff, 0x2a1f4d, 0.95));
+  var sun = new THREE.DirectionalLight(0xffffff, 0.85);
+  sun.position.set(6, 18, 8);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -14; sun.shadow.camera.right = 14;
+  sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -14;
+  sun.shadow.camera.near = 1; sun.shadow.camera.far = 50;
+  sun.shadow.bias = -0.0006;
+  scene.add(sun);
+
+  function wx(x) { return x - N / 2 + 0.5; }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function angLerp(a, b, t) {
+    var d = ((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    return a + d * t;
+  }
+
+  /* ---------- papan ---------- */
+  var tc = document.createElement('canvas');
+  var ts = 64; tc.width = tc.height = N * ts;
+  var tg = tc.getContext('2d');
+  for (var gx = 0; gx < N; gx++) {
+    for (var gz = 0; gz < N; gz++) {
+      tg.fillStyle = ((gx + gz) % 2) ? '#2a2147' : '#31275a';
+      tg.fillRect(gx * ts, gz * ts, ts, ts);
+      tg.strokeStyle = 'rgba(130,110,210,0.14)';
+      tg.strokeRect(gx * ts + 0.5, gz * ts + 0.5, ts - 1, ts - 1);
+    }
+  }
+  var boardTex = new THREE.CanvasTexture(tc);
+  boardTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  var floor = new THREE.Mesh(new THREE.PlaneGeometry(N, N), new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+  var slab = new THREE.Mesh(new THREE.BoxGeometry(N + 0.8, 0.6, N + 0.8), new THREE.MeshStandardMaterial({ color: 0x1b1433, roughness: 1 }));
+  slab.position.y = -0.31;
+  scene.add(slab);
+  var wallMat = new THREE.MeshStandardMaterial({ color: 0x5b49a0, roughness: 0.6, emissive: 0x1d1440 });
+  function addWall(w, d, x, z) {
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.55, d), wallMat);
+    m.position.set(x, 0.27, z); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+  }
+  addWall(N + 0.8, 0.4, 0, -N / 2 - 0.2);
+  addWall(N + 0.8, 0.4, 0, N / 2 + 0.2);
+  addWall(0.4, N, -N / 2 - 0.2, 0);
+  addWall(0.4, N, N / 2 + 0.2, 0);
+
+  var dustN = 160, dustPos = new Float32Array(dustN * 3);
+  for (var di = 0; di < dustN; di++) {
+    dustPos[di * 3] = (Math.random() - 0.5) * 46;
+    dustPos[di * 3 + 1] = 1.5 + Math.random() * 12;
+    dustPos[di * 3 + 2] = (Math.random() - 0.5) * 46;
+  }
+  var dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  var dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xb8a7ff, size: 0.09, transparent: true, opacity: 0.55 }));
+  scene.add(dust);
+
+  /* ---------- ular ---------- */
+  var bodyGeo = new THREE.SphereGeometry(0.52, 20, 14);
+  var headGeo = new THREE.SphereGeometry(0.55, 24, 18);
+  var cHead = new THREE.Color(0xff5a3c), cA = new THREE.Color(0xff7a59), cB = new THREE.Color(0xffc15e);
+  var headGroup = new THREE.Group();
+  var headMat = new THREE.MeshStandardMaterial({ color: cHead, roughness: 0.4, metalness: 0.05 });
+  var headMesh = new THREE.Mesh(headGeo, headMat);
+  headMesh.scale.set(1, 0.95, 1.08); headMesh.castShadow = true;
+  headGroup.add(headMesh);
+  var eyeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 });
+  var pupMat = new THREE.MeshStandardMaterial({ color: 0x1a1230, roughness: 0.3 });
+  [-1, 1].forEach(function (s) {
+    var e = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), eyeMat);
+    e.position.set(0.24 * s, 0.2, 0.38);
+    var p = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), pupMat);
+    p.position.set(0, 0, 0.1); e.add(p); headGroup.add(e);
+  });
+  scene.add(headGroup);
+  var bodies = [], conns = [];
+  function ensureMeshes(L) {
+    while (bodies.length < L - 1) {
+      var mat = new THREE.MeshStandardMaterial({ color: cA, roughness: 0.45, metalness: 0.05 });
+      var b = new THREE.Mesh(bodyGeo, mat); b.castShadow = true; scene.add(b); bodies.push(b);
+      var c = new THREE.Mesh(bodyGeo, mat); c.castShadow = true; scene.add(c); conns.push(c);
+    }
+    while (bodies.length > L - 1) {
+      var b2 = bodies.pop(), c2 = conns.pop();
+      scene.remove(b2); scene.remove(c2); b2.material.dispose();
+    }
+  }
+  function recolor() {
+    var L = snake.length;
+    for (var k = 0; k < bodies.length; k++) {
+      var f = k / Math.max(1, L - 2);
+      bodies[k].material.color.lerpColors(cA, cB, f).multiplyScalar(k % 2 ? 1 : 0.93);
+    }
+  }
+
+  /* ---------- permata ---------- */
+  var foodGroup = new THREE.Group();
+  var gem = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38, 0), new THREE.MeshStandardMaterial({ color: 0x4de3ff, emissive: 0x1b9ec2, emissiveIntensity: 0.9, roughness: 0.2, flatShading: true }));
+  gem.castShadow = true; foodGroup.add(gem);
+  var halo = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.03, 8, 40), new THREE.MeshBasicMaterial({ color: 0x4de3ff, transparent: true, opacity: 0.7 }));
+  halo.rotation.x = Math.PI / 2; halo.position.y = -0.25; foodGroup.add(halo);
+  var foodLight = new THREE.PointLight(0x4de3ff, 1.3, 7);
+  foodLight.position.y = 0.8; foodGroup.add(foodLight);
+  scene.add(foodGroup);
+
+  /* ---------- partikel ---------- */
+  var parts = [], pGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
+  function burst(x, z, color, n) {
+    for (var i = 0; i < n; i++) {
+      var m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: color, transparent: true }));
+      m.position.set(wx(x), 0.6, wx(z)); scene.add(m);
+      var a = Math.random() * 6.283, s = 1.5 + Math.random() * 3;
+      parts.push({ m: m, vx: Math.cos(a) * s, vy: 2 + Math.random() * 3, vz: Math.sin(a) * s, life: 0.7 });
+    }
+  }
+
+  /* ---------- suara ---------- */
+  var ac = null, soundOn = true;
+  function beep(f, d, type, vol, delay) {
+    if (!soundOn) return;
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      var o = ac.createOscillator(), g = ac.createGain(), t0 = ac.currentTime + (delay || 0);
+      o.type = type || 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(vol || 0.07, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
+      o.connect(g); g.connect(ac.destination);
+      o.start(t0); o.stop(t0 + d + 0.02);
+    } catch (e) { /* suara opsional */ }
+  }
+
+  /* ---------- status permainan ---------- */
+  var snake, prev, dir, queue, food, score, best = 0, interval, state = 'ready';
+  var lastTick = 0, pauseFrac = 1, deadAt = 0, shake = 0, newBest = false;
+  var camMode = 0, headAng = Math.PI / 2, camAng = Math.PI / 2;
+  try { best = parseInt(localStorage.getItem('snake3d-best') || '0', 10) || 0; } catch (e) { best = 0; }
+
+  function updateScore(pop) {
+    $('score').textContent = score; $('best').textContent = best;
+    if (pop) { var b = $('scoreBox'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+  }
+  function placeFood() {
+    var free = [];
+    for (var x = 0; x < N; x++) for (var z = 0; z < N; z++) {
+      var used = false;
+      for (var i = 0; i < snake.length; i++) if (snake[i].x === x && snake[i].z === z) { used = true; break; }
+      if (!used) free.push({ x: x, z: z });
+    }
+    food = free.length ? free[Math.floor(Math.random() * free.length)] : { x: -9, z: -9 };
+  }
+  function reset() {
+    var c = Math.floor(N / 2);
+    snake = [{ x: c, z: c }, { x: c - 1, z: c }, { x: c - 2, z: c }];
+    prev = snake.map(function (s) { return { x: s.x, z: s.z }; });
+    dir = { x: 1, z: 0 }; queue = [];
+    score = 0; interval = 170; newBest = false;
+    headAng = camAng = Math.PI / 2;
+    ensureMeshes(snake.length); recolor();
+    headMat.emissive.setHex(0x000000);
+    bodies.forEach(function (b) { b.material.emissive.setHex(0x000000); });
+    placeFood(); updateScore(false);
+  }
+  function tick() {
+    if (queue.length) dir = queue.shift();
+    var head = snake[0], nx = head.x + dir.x, nz = head.z + dir.z;
+    var grow = (nx === food.x && nz === food.z);
+    var solid = grow ? snake : snake.slice(0, -1);
+    var hit = nx < 0 || nz < 0 || nx >= N || nz >= N;
+    for (var i = 0; i < solid.length && !hit; i++) if (solid[i].x === nx && solid[i].z === nz) hit = true;
+    if (hit) { die(); return; }
+    prev = snake.map(function (s) { return { x: s.x, z: s.z }; });
+    snake.unshift({ x: nx, z: nz });
+    if (grow) {
+      score++;
+      if (score > best) { best = score; newBest = true; try { localStorage.setItem('snake3d-best', String(best)); } catch (e) { /* abaikan */ } }
+      burst(nx, nz, 0x4de3ff, 16);
+      beep(660, 0.09, 'triangle', 0.08); beep(990, 0.12, 'triangle', 0.08, 0.07);
+      interval = Math.max(85, interval - 4);
+      placeFood(); updateScore(true);
+    } else { snake.pop(); }
+    while (prev.length < snake.length) prev.push({ x: prev[prev.length - 1].x, z: prev[prev.length - 1].z });
+    ensureMeshes(snake.length); recolor();
+  }
+  function die() {
+    state = 'dead'; deadAt = performance.now(); shake = 1;
+    var h = snake[0];
+    burst(h.x, h.z, 0xff7a59, 22);
+    headMat.emissive.setHex(0x8a1030);
+    bodies.forEach(function (b) { b.material.emissive.setHex(0x5a0d22); });
+    beep(220, 0.18, 'sawtooth', 0.07); beep(150, 0.3, 'sawtooth', 0.07, 0.15);
+    setTimeout(function () { if (state === 'dead') showOverlay('dead'); }, 750);
+  }
+
+  /* ---------- overlay ---------- */
+  function showOverlay(kind) {
+    var ov = $('overlay'); ov.hidden = false;
+    var t = $('ovTitle'), p = $('ovText'), g = $('btnGo'), h = $('ovHint');
+    if (kind === 'pause') {
+      t.textContent = 'Jeda'; p.textContent = 'Permainan berhenti. Lanjutkan kapan saja.'; g.textContent = 'Lanjut'; h.hidden = true;
+    } else if (kind === 'dead') {
+      t.textContent = 'Game over';
+      p.textContent = 'Skor ' + score + ' \u00b7 Rekor ' + best + (newBest && score > 0 ? '. Rekor baru!' : '.');
+      g.textContent = 'Main lagi'; h.hidden = true;
+    } else {
+      t.textContent = 'Snake 3D'; p.textContent = 'Makan permata biru, jangan menabrak tembok atau ekormu sendiri.'; g.textContent = 'Main'; h.hidden = false;
+    }
+  }
+  function hideOverlay() { $('overlay').hidden = true; }
+  function start() {
+    reset(); state = 'run'; lastTick = performance.now(); hideOverlay();
+    $('btnPause').textContent = 'Jeda'; beep(440, 0.08, 'square', 0.04);
+  }
+  function togglePause() {
+    var now = performance.now();
+    if (state === 'run') {
+      pauseFrac = Math.max(0, Math.min(1, (now - lastTick) / interval));
+      state = 'pause'; $('btnPause').textContent = 'Lanjut'; showOverlay('pause');
+    } else if (state === 'pause') {
+      lastTick = now - pauseFrac * interval; state = 'run'; $('btnPause').textContent = 'Jeda'; hideOverlay();
+    }
+  }
+  function primary() {
+    var now = performance.now();
+    if (state === 'ready') start();
+    else if (state === 'dead') { if (now - deadAt > 700) start(); }
+    else togglePause();
+  }
+
+  /* ---------- kontrol ---------- */
+  function applyDir(dx, dz) {
+    if (state === 'ready') start();
+    if (state !== 'run') return;
+    var ref = queue.length ? queue[queue.length - 1] : dir;
+    if ((ref.x === dx && ref.z === dz) || (ref.x === -dx && ref.z === -dz)) return;
+    if (queue.length < 2) queue.push({ x: dx, z: dz });
+  }
+  function turnRel(side) {
+    if (state === 'ready') start();
+    if (state !== 'run') return;
+    var ref = queue.length ? queue[queue.length - 1] : dir;
+    var r = side > 0 ? { x: -ref.z, z: ref.x } : { x: ref.z, z: -ref.x };
+    if (queue.length < 2) queue.push(r);
+  }
+  function steer(name) {
+    if (camMode === 1) {
+      if (name === 'left') turnRel(-1); else if (name === 'right') turnRel(1);
+    } else {
+      if (name === 'up') applyDir(0, -1); else if (name === 'down') applyDir(0, 1);
+      else if (name === 'left') applyDir(-1, 0); else if (name === 'right') applyDir(1, 0);
+    }
+  }
+  var keyName = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right' };
+  window.addEventListener('keydown', function (e) {
+    var k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (k === ' ' || k === 'Enter') { e.preventDefault(); primary(); return; }
+    if (k === 'p' || k === 'Escape') { e.preventDefault(); togglePause(); return; }
+    if (k === 'c') { toggleCam(); return; }
+    if (keyName[k]) { e.preventDefault(); steer(keyName[k]); }
+  });
+  var sx = 0, sy = 0, swiping = false;
+  canvas.addEventListener('pointerdown', function (e) { swiping = true; sx = e.clientX; sy = e.clientY; });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!swiping) return;
+    var dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+    if (Math.abs(dx) > Math.abs(dy)) steer(dx > 0 ? 'right' : 'left'); else steer(dy > 0 ? 'down' : 'up');
+    sx = e.clientX; sy = e.clientY;
+  });
+  function endSwipe() { swiping = false; }
+  canvas.addEventListener('pointerup', endSwipe);
+  canvas.addEventListener('pointercancel', endSwipe);
+  document.querySelectorAll('.pad button').forEach(function (b) {
+    b.addEventListener('pointerdown', function (e) { e.preventDefault(); steer(b.getAttribute('data-dir')); });
+  });
+  $('btnGo').addEventListener('click', primary);
+  $('btnPause').addEventListener('click', function () { if (state === 'run' || state === 'pause') togglePause(); });
+  function toggleCam() {
+    camMode = camMode ? 0 : 1;
+    $('btnCam').textContent = 'Kamera: ' + (camMode ? 'Ikut' : 'Miring');
+    $('pad').classList.toggle('rel', camMode === 1);
+  }
+  $('btnCam').addEventListener('click', toggleCam);
+  $('btnSnd').addEventListener('click', function () {
+    soundOn = !soundOn; $('btnSnd').textContent = 'Suara: ' + (soundOn ? 'Nyala' : 'Mati');
+  });
+  document.addEventListener('visibilitychange', function () { if (document.hidden && state === 'run') togglePause(); });
+
+  /* ---------- ukuran ---------- */
+  function resize() {
+    var w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas);
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ---------- render ---------- */
+  var camTarget = new THREE.Vector3(), lookCur = new THREE.Vector3(), lookTarget = new THREE.Vector3(), headPos = new THREE.Vector3();
+  var last = performance.now(), clock = 0;
+
+  function updateSnake(t, time) {
+    var L = snake.length, i;
+    for (i = 0; i < L; i++) {
+      var px = lerp(wx(prev[i].x), wx(snake[i].x), t), pz = lerp(wx(prev[i].z), wx(snake[i].z), t);
+      var sc = i === 0 ? 1 : lerp(1, 0.8, (i - 1) / Math.max(1, L - 2));
+      var y = (i === 0 ? 0.55 : 0.52 * sc) + (calm ? 0 : 0.03 * Math.sin(time * 7 - i * 0.7));
+      if (i === 0) {
+        headGroup.position.set(px, y, pz); headPos.set(px, y, pz);
+      } else {
+        var m = bodies[i - 1]; m.position.set(px, y, pz); m.scale.setScalar(sc);
+      }
+      snake[i]._x = px; snake[i]._y = y; snake[i]._z = pz; snake[i]._s = sc;
+    }
+    for (i = 1; i < L; i++) {
+      var a = snake[i - 1], b = snake[i], c = conns[i - 1];
+      c.position.set((a._x + b._x) / 2, (a._y + b._y) / 2, (a._z + b._z) / 2);
+      c.scale.setScalar((i === 1 ? 0.9 : a._s) * 0.5 + b._s * 0.5);
+    }
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    var dt = Math.min(0.05, (now - last) / 1000); last = now; clock += dt;
+
+    if (state === 'run') {
+      var guard = 0;
+      while (state === 'run' && now - lastTick >= interval && guard++ < 3) { lastTick += interval; tick(); }
+      if (now - lastTick > interval * 3) lastTick = now;
+    }
+    var t = state === 'run' ? Math.max(0, Math.min(1, (now - lastTick) / interval)) : (state === 'pause' ? pauseFrac : 1);
+    updateSnake(t, clock);
+
+    var targetAng = Math.atan2(dir.x, dir.z);
+    headAng = angLerp(headAng, targetAng, 1 - Math.exp(-dt * 14));
+    headGroup.rotation.y = headAng;
+    camAng = angLerp(camAng, headAng, 1 - Math.exp(-dt * 3.5));
+
+    foodGroup.position.set(wx(food.x), 0.62 + 0.12 * Math.sin(clock * 3), wx(food.z));
+    gem.rotation.y += dt * 2; gem.rotation.x = 0.4;
+    halo.scale.setScalar(1 + 0.12 * Math.sin(clock * 4));
+
+    var aspect = camera.aspect || 1;
+    if (camMode === 0) {
+      var dist = Math.max(21, 11 / (Math.tan(25 * Math.PI / 180) * aspect));
+      camTarget.set(calm ? 0 : Math.sin(clock * 0.25) * 1.4, dist * 0.86, dist * 0.5);
+      lookTarget.set(0, 0, 0);
+    } else {
+      var fx = Math.sin(camAng), fz = Math.cos(camAng);
+      camTarget.set(headPos.x - fx * 5.4, 4.8, headPos.z - fz * 5.4);
+      lookTarget.set(headPos.x + fx * 3.2, 0.2, headPos.z + fz * 3.2);
+    }
+    camera.position.lerp(camTarget, 1 - Math.exp(-dt * (camMode ? 5 : 2.5)));
+    lookCur.lerp(lookTarget, 1 - Math.exp(-dt * 6));
+    if (shake > 0) {
+      camera.position.x += (Math.random() - 0.5) * 0.5 * shake;
+      camera.position.y += (Math.random() - 0.5) * 0.5 * shake;
+      shake = Math.max(0, shake - dt * 2.5);
+    }
+    camera.lookAt(lookCur);
+    dust.rotation.y += dt * 0.02;
+
+    for (var i = parts.length - 1; i >= 0; i--) {
+      var p = parts[i]; p.life -= dt;
+      if (p.life <= 0) { scene.remove(p.m); p.m.material.dispose(); parts.splice(i, 1); continue; }
+      p.vy -= 14 * dt;
+      p.m.position.x += p.vx * dt; p.m.position.y = Math.max(0.1, p.m.position.y + p.vy * dt); p.m.position.z += p.vz * dt;
+      p.m.rotation.x += dt * 6; p.m.material.opacity = p.life / 0.7;
+    }
+    renderer.render(scene, camera);
+  }
+
+  reset();
+  var d0 = Math.max(21, 11 / (Math.tan(25 * Math.PI / 180) * (camera.aspect || 1)));
+  camera.position.set(0, d0 * 0.86, d0 * 0.5);
+  lookCur.set(0, 0, 0);
+  showOverlay('ready');
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>
