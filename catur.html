@@ -523,19 +523,55 @@ var Chess = (function () {
     }
     return best;
   }
+  function findTopMoves(pos, level, count) {
+    var cfg = CFG[level] || CFG[4], root = legalMoves(pos), i, m, u, s;
+    if (!root.length) return [];
+    nodes = 0; timeUp = false; deadline = cfg.t === Infinity ? Infinity : Date.now() + cfg.t;
+    scoreMoves(root);
+    var results = root.map(function (mv) { return { m: mv, score: -INF }; });
+
+    for (var d = 1; d <= cfg.d; d++) {
+      var iterResults = [];
+      for (i = 0; i < root.length; i++) {
+        m = root[i]; u = make(pos, m);
+        s = -negamax(pos, d - 1, -INF, INF, 1);
+        unmake(pos, m, u);
+        if (timeUp) break;
+        iterResults.push({ m: m, score: s });
+      }
+      if (!timeUp && iterResults.length === root.length) {
+        iterResults.sort(function (a, b) { return b.score - a.score; });
+        results = iterResults;
+        root = iterResults.map(function (x) { return x.m; });
+      }
+      if (timeUp || (results[0] && results[0].score > MATE - 100)) break;
+    }
+    return results.slice(0, count || 3).map(function (x) { return x.m; });
+  }
   return {
     newPos: newPos, clone: clone, toPlain: toPlain, fromPlain: fromPlain, key: key,
     legalMoves: legalMoves, make: make, unmake: unmake, inCheck: inCheck, insufficient: insufficient,
-    findBest: findBest
+    findBest: findBest, findTopMoves: findTopMoves
   };
 })();
 </script>
 
 <script id="glue" type="text/plain">
 onmessage = function (e) {
-  var d = e.data, m = null;
-  try { m = Chess.findBest(Chess.fromPlain(d.pos), d.level); } catch (err) { m = null; }
-  postMessage({ id: d.id, move: m ? { from: m.from, to: m.to, promo: m.promo } : null });
+  var d = e.data, pos = Chess.fromPlain(d.pos);
+  try {
+    if (d.topK) {
+      var list = Chess.findTopMoves(pos, d.level, d.topK).map(function (m) {
+        return { from: m.from, to: m.to, promo: m.promo };
+      });
+      postMessage({ id: d.id, moves: list });
+    } else {
+      var m = Chess.findBest(pos, d.level);
+      postMessage({ id: d.id, move: m ? { from: m.from, to: m.to, promo: m.promo } : null });
+    }
+  } catch (err) {
+    postMessage({ id: d.id, move: null, moves: [] });
+  }
 };
 </script>
 
@@ -625,6 +661,10 @@ onmessage = function (e) {
   /* ---------- Engine worker (dengan fallback aman) ---------- */
   var worker = null, pending = {};
   function runLocal(req) {
+    if (req.topK) {
+      return Chess.findTopMoves(Chess.fromPlain(req.pos), req.level, req.topK)
+        .map(function (m) { return { from: m.from, to: m.to, promo: m.promo }; });
+    }
     var m = Chess.findBest(Chess.fromPlain(req.pos), req.level);
     return m ? { from: m.from, to: m.to, promo: m.promo } : null;
   }
@@ -635,7 +675,7 @@ onmessage = function (e) {
       worker = new Worker(blobUrl);
       worker.onmessage = function (e) {
         var p = pending[e.data.id];
-        if (p) { delete pending[e.data.id]; p.resolve(e.data.move); }
+        if (p) { delete pending[e.data.id]; p.resolve(e.data.moves !== undefined ? e.data.moves : e.data.move); }
       };
       worker.onerror = function () {
         worker = null;
@@ -648,6 +688,13 @@ onmessage = function (e) {
   } catch (err) { worker = null; }
   function askEngine(id, level) {
     var req = { id: id, level: level, pos: Chess.toPlain(pos) };
+    return new Promise(function (resolve) {
+      if (worker) { pending[id] = { resolve: resolve, req: req }; worker.postMessage(req); }
+      else setTimeout(function () { resolve(runLocal(req)); }, 40);
+    });
+  }
+  function askEngineTop(id, level, topK) {
+    var req = { id: id, level: level, topK: topK, pos: Chess.toPlain(pos) };
     return new Promise(function (resolve) {
       if (worker) { pending[id] = { resolve: resolve, req: req }; worker.postMessage(req); }
       else setTimeout(function () { resolve(runLocal(req)); }, 40);
@@ -1147,8 +1194,6 @@ onmessage = function (e) {
     busy = true; thinking(true); setStatus(Chess.inCheck(pos, pos.turn) ? 'Komputer berpikir (diskak)…' : 'Komputer berpikir…', 'cpu'); refreshButtons();
     askEngine(id, +$('level').value).then(function (r) {
       if (id !== aiToken) return;
-      // Keep the thinking indicator visible and pause before moving so the
-      // computer's turn does not feel instantaneous.
       setTimeout(function () {
         if (id !== aiToken || over) return;
         thinking(false); busy = false;
@@ -1162,32 +1207,20 @@ onmessage = function (e) {
   function requestHint() {
     if (!$('hintToggle').checked || over || busy || pos.turn !== human) return;
     var id = ++aiToken;
-    busy = true; refreshButtons();
-    askEngine(id, +$('level').value).then(function (best) {
+    busy = true; thinking(true); refreshButtons();
+    // Selalu gunakan level 4 (Master) untuk saran terbaik
+    askEngineTop(id, 4, 3).then(function (list) {
       if (id !== aiToken) return;
-      busy = false;
+      thinking(false); busy = false;
       if (over || pos.turn !== human || !$('hintToggle').checked) { refreshButtons(); return; }
 
       function sameMove(a, b) {
         return a && b && a.from === b.from && a.to === b.to && (a.promo || 0) === (b.promo || 0);
       }
-      function rankMove(m) {
-        var center = 7 - (Math.abs((m.to & 7) - 3.5) + Math.abs((m.to >> 3) - 3.5));
-        var advance = human === 1 ? ((m.to >> 3) - (m.from >> 3)) : ((m.from >> 3) - (m.to >> 3));
-        var captured = m.cap ? Math.abs(m.cap) : 0;
-        return (m.promo ? 2000 + m.promo * 10 : 0) +
-          (captured ? 500 + captured * 20 : 0) + center * 4 + advance;
-      }
-      var options = legal.slice();
-      options.sort(function (a, b) { return rankMove(b) - rankMove(a); });
-      if (best) {
-        var bestLegal = legal.find(function (m) { return sameMove(m, best); });
-        if (bestLegal) options = [bestLegal].concat(options.filter(function (m) { return !sameMove(m, bestLegal); }));
-      }
-      // Always show up to three distinct legal moves (normally three, never a lone duplicate).
       var unique = [];
-      options.forEach(function (m) {
-        if (!unique.some(function (x) { return sameMove(x, m); })) unique.push(m);
+      (list || []).forEach(function (r) {
+        var m = legal.find(function (x) { return sameMove(x, r); });
+        if (m && !unique.some(function (u) { return sameMove(u, m); })) unique.push(m);
       });
       hintMoves = unique.slice(0, Math.min(3, legal.length));
       hintMove = hintMoves[0] || null;
@@ -1196,7 +1229,7 @@ onmessage = function (e) {
       refreshButtons();
     }).catch(function () {
       if (id !== aiToken) return;
-      busy = false; refreshButtons();
+      thinking(false); busy = false; refreshButtons();
     });
   }
   function renderMoves() {
@@ -1276,4 +1309,3 @@ onmessage = function (e) {
 })();
 </script>
 </body></html>
-
